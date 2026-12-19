@@ -9,7 +9,7 @@
 
 [English](README.md) | **Türkçe**
 
-TIDEWATCH, Linux kimlik doğrulama ve sistem loglarını analiz eden, yerel öncelikli bir komut satırı aracıdır. Desteklenen log satırlarını normalleştirilmiş olaylara dönüştürür, yapılandırılabilir TOML tespit kurallarını değerlendirir, ilgili etkinlikleri zaman içinde ilişkilendirir ve kanıta dayalı bulguları terminal veya JSON biçiminde üretir.
+TIDEWATCH, Linux kimlik doğrulama ve sistem loglarını analiz eden, yerel öncelikli bir komut satırı aracıdır. Klasik authlog/syslog, ISO-8601 önekli syslog ve JSON Lines (JSONL) kayıtlarını normalleştirilmiş olaylara dönüştürür, yapılandırılabilir TOML tespit kurallarını değerlendirir, ilgili etkinlikleri zaman içinde ilişkilendirir ve kanıta dayalı bulguları terminal veya JSON biçiminde üretir. 0.3.0 sürümü analiste yönelik iki yeni görünüm ekler: **Tide Gauge** hangi kuralların neredeyse tetiklendiğini ve ayarların sonucu nasıl değiştireceğini gösterir; **Fog Bank** ise ayrıştırıcı görünürlüğünü, eksik alanları, zaman damgası boşluklarını ve sıralamayı denetler.
 
 Savunma amaçlı güvenlik araştırmaları, olay müdahalesi pratiği ve sahip olduğunuz ya da inceleme yetkiniz bulunan logların tekrarlanabilir triyajı için tasarlanmıştır.
 
@@ -28,6 +28,8 @@ Savunma amaçlı güvenlik araştırmaları, olay müdahalesi pratiği ve sahip 
 * [Giriş biçimleri](#giriş-biçimleri)
 * [Tespit kuralları](#tespit-kuralları)
 * [Olay özeti](#olay-özeti)
+* [Tide Gauge: neredeyse tetiklenenler ve karşı-olgu analizi](#tide-gauge-neredeyse-tetiklenenler-ve-karşı-olgu-analizi)
+* [Fog Bank: görünürlük ve kronoloji denetimi](#fog-bank-görünürlük-ve-kronoloji-denetimi)
 * [Raporlar ve kanıtlar](#raporlar-ve-kanıtlar)
 * [Test ve geliştirme](#test-ve-geliştirme)
 * [Mimari](#mimari)
@@ -43,22 +45,27 @@ Güvenlik logları, ilişkili olaylar birlikte incelenebildiğinde en yararlı h
 * **Tasarım gereği çevrimdışı:** yerel dosyaları veya standart girdiyi okur; uzak makinelere bağlanmaz, log verisi yüklemez.
 * **Kanıt odaklı çıktı:** bulgular kaynak satır numaralarını, olay mesajlarını, varsa zaman damgalarını, gruplama anahtarlarını ve yapılandırılmış MITRE ATT&CK referanslarını korur.
 * **Yapılandırılabilir tespitler:** her eşik değişikliği için Rust kodunu düzenlemek yerine TOML kurallarını düzenleyin.
+* **Yalnızca hüküm değil, kural hassasiyeti:** `--sensitivity` neredeyse tetiklenen grupları gösterir ve aday eşik/pencere değişikliklerini gerçek ayrıştırılmış girdi üzerinde yeniden çalıştırır.
+* **Görünürlük dürüstlüğü:** `--blind-spots` ayrıştırıcı kapsamını, eksik pivotları, zaman damgası boşluklarını ve sıra dışı olayları raporlar; her satırın eşit anlaşıldığını varsaymaz.
 * **Otomasyona uygun:** JSON raporları ve önem derecesine dayalı çıkış kodları betikler ve CI iş akışlarıyla uyumludur.
 * **Test edilebilir temel:** ayrıştırma ve korelasyon mantığı, komut satırı arayüzüne sıkı bağlı olmadan birim ve CLI entegrasyon testleriyle ayrı modüllerde tutulur.
 * **Olay özeti (0.2.0):** `--summary` ile zaman aralığını, olay türü dağılımını ve en yoğun kaynak IP/kullanıcıları tek bakışta görün.
 
 ## Yetenekler
 
-| **Alan**             | **Mevcut yetenek**                                                                                                      |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Girişler             | Yaygın Linux authlog/syslog metni ve JSON Lines (JSONL)                                                                 |
-| Normalleştirme       | Olay türü, ayrıştırılabilirse zaman damgası, host, program, PID, kullanıcı, kaynak IP, komut, mesaj ve özgün satır numarası |
-| Tespit               | Eşik pencereleri ve başarısızlık-sonra-başarı sıra korelasyonu                                                           |
-| Kural gruplama       | Kaynak IP, kullanıcı adı veya kaynak IP ve kullanıcı adı birleşimi                                                      |
-| Olay özeti           | İsteğe bağlı `--summary`; zaman aralığı, tür sayıları ve `--top` ile sınırlanan kaynak IP/kullanıcı sıralamaları         |
-| Sonuçlar             | İnsan tarafından okunabilir terminal raporu veya yapılandırılmış JSON                                                   |
-| İş akışı entegrasyonu | Standart girdi, çıktı dosyası ve yapılandırılabilir önem derecesi çıkış eşiği                                            |
-| ATT&CK bağlamı       | İlgili paket kurallarına eklenmiş teknik kimlikleri                                                                     |
+| **Alan**             | **Mevcut yetenek**                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Girişler             | Yaygın Linux authlog/syslog metni (klasik BSD ve ISO-8601 önekli başlıklar) ve JSON Lines (JSONL)                                                      |
+| Normalleştirme       | Olay türü, ayrıştırılabilirse zaman damgası, host, program, PID, kullanıcı, kaynak IP, komut, mesaj ve özgün satır numarası                            |
+| Tespit               | Eşik pencereleri ve başarısızlık-sonra-başarı sıra korelasyonu                                                                                         |
+| Kural gruplama       | Kaynak IP, kullanıcı adı veya kaynak IP ve kullanıcı adı birleşimi                                                                                     |
+| Olay özeti           | İsteğe bağlı `--summary`; zaman aralığı, tür sayıları ve `--top` ile sınırlanan kaynak IP/kullanıcı sıralamaları                                      |
+| Kural hassasiyeti    | İsteğe bağlı `--sensitivity` (Tide Gauge): neredeyse tetiklenen gruplar ve karşı-olgu eşik/pencere ayar sonuçları, `--top` ile sınırlı                     |
+| Görünürlük denetimi  | İsteğe bağlı `--blind-spots` (Fog Bank): görünürlük skoru, eksik alanlar, sıra dışı olaylar, en büyük zaman boşluğu ve en sık sınıflandırılamayan programlar |
+| Zaman işleme         | UTC'ye normalize edilen ofsetli ISO-8601; yıl içermeyen klasik syslog zaman damgaları için `--year`                                                    |
+| Sonuçlar             | İnsan tarafından okunabilir terminal raporu veya yapılandırılmış JSON (şema sürümü `3`)                                                                 |
+| İş akışı entegrasyonu | Standart girdi, çıktı dosyası ve yapılandırılabilir önem derecesi çıkış eşiği                                                                          |
+| ATT&CK bağlamı       | İlgili paket kurallarına eklenmiş teknik kimlikleri                                                                                                    |
 
 ## Tespit kapsamı
 
@@ -85,14 +92,18 @@ Yerel log dosyası veya standart girdi
              |
              v
      Normalleştirilmiş olaylar
-             |
-             +--> İsteğe bağlı olay özeti (--summary)
+       /             \
+      v               v
+ İsteğe bağlı özet   İsteğe bağlı Fog Bank denetimi
+ (--summary)         (--blind-spots)
              |
              v
     TOML kural yükleme/doğrulama
              |
              v
   Eşik ve sıra korelasyonu
+             |
+             +--> İsteğe bağlı Tide Gauge hassasiyeti (--sensitivity)
              |
              v
      Kanıta dayalı bulgular
@@ -101,7 +112,7 @@ Yerel log dosyası veya standart girdi
    Terminal metni   JSON raporu
 ```
 
-Hat, tek tek aşamaların komut satırı işleyişine sıkı bağlı kalmadan test edilip genişletilebilmesi için bilinçli olarak yalındır.
+Hat, tek tek aşamaların komut satırı işleyişine sıkı bağlı kalmadan test edilip genişletilebilmesi için bilinçli olarak yalındır. Tide Gauge karşı-olgu değerlendirmesi için aynı tespit motorunu yeniden kullanır; Fog Bank ise normalleştirilmiş akışı ve ayrıştırıcı istatistiklerini okur.
 
 ## Gereksinimler
 
@@ -196,22 +207,66 @@ target/release/tidewatch \
   --fail-on-malformed
 ```
 
+### 7. Neredeyse tetiklenenleri ve ayar etkisini görün (Tide Gauge)
+
+```bash
+target/release/tidewatch \
+  --input examples/sample-auth.log \
+  --sensitivity \
+  --top 5
+```
+
+`--sensitivity` kural bazında bir hassasiyet görünümü ekler: eşiğin altında kalan neredeyse tetiklenen gruplar ve daha düşük eşik ya da daha geniş pencerenin kaç ek uyarı üreteceğini gösteren karşı-olgu değerlendirmeleri. Uyarıları veya çıkış durumunu değiştirmez. JSON raporlarında aynı veri `sensitivity` nesnesindedir.
+
+### 8. Ayrıştırıcı görünürlüğünü ve kronolojiyi denetleyin (Fog Bank)
+
+```bash
+target/release/tidewatch \
+  --input examples/sample-iso-syslog.log \
+  --summary \
+  --blind-spots
+```
+
+`--blind-spots` görünürlük skorunu, ayrıştırıcı kapsamını, eksik host/program/kullanıcı/kaynak IP/zaman damgası sayılarını, sıra dışı olayları, en büyük sessiz zaman boşluğunu ve en yoğun sınıflandırılamayan programları ekler. JSON raporlarında aynı veri `blind_spots` nesnesindedir. Ayrıştırılmış akışın size söyleyemediklerini görünür kılar; hiç loglanmamış satırları tespit ettiğini iddia etmez.
+
+### 9. Klasik syslog yılını sabitleyin veya ISO-8601 başlıkları kullanın
+
+Klasik BSD syslog zaman damgaları yılı içermez. Geçmiş logları incelerken veya yıl sınırında yılı açıkça sabitleyin:
+
+```bash
+target/release/tidewatch \
+  --input /var/log/auth.log \
+  --year 2024 \
+  --summary
+```
+
+`--year` `1970` ile `9999` arasında değer alır ve yalnızca klasik syslog zaman damgalarına uygulanır. ISO-8601 önekli syslog satırları yılı ve isteğe bağlı UTC ofsetini zaten taşır; ofsetler UTC'ye normalize edilir. Paketteki örneği deneyin:
+
+```bash
+target/release/tidewatch \
+  --input examples/sample-iso-syslog.log \
+  --summary
+```
+
 ## Komut satırı referansı
 
 CLI seçeneklerini görmek için `tidewatch --help` veya `cargo run -- --help` çalıştırın.
 
 | **Seçenek**                     | **Varsayılan**  | **Açıklama**                                                                                       |
 | ------------------------------- | --------------- | -------------------------------------------------------------------------------------------------- |
-| `-i, --input <PATH>`            | `-`             | Girdi dosyası yolu; `-` standart girdiyi okur                                                       |
-| `--format <FORMAT>`             | `auto`          | Ayrıştırıcı seçimi: `auto`, `authlog` veya `jsonl`                                                 |
-| `--rules <PATH>`                | Paket kurallar  | Özel TOML kural dosyası yükle                                                                      |
-| `--output-format <FORMAT>`      | `text`          | Çıktı biçimi: `text` veya `json`                                                                   |
-| `-o, --output <PATH>`           | Standart çıktı  | Raporu standart çıktı yerine dosyaya yaz                                                           |
-| `--fail-on-severity <SEVERITY>` | Kapalı          | Herhangi bir bulgu `info`, `low`, `medium`, `high` veya `critical` eşiğini karşılarsa `2` ile çık  |
-| `--include-events`              | Kapalı          | JSON çıktısına normalleştirilmiş olayları ekle; `--output-format json` gerektirir                  |
-| `--summary`                     | Kapalı          | Zaman aralığı, tür sayıları ve üst sıralamalar içeren olay özeti ekle                               |
-| `--top <N>`                     | `5`             | `--summary` ile her üst listede gösterilecek kayıt sayısı; 1-100 arası                              |
-| `--fail-on-malformed`           | Kapalı          | JSONL girdisinde bozuk satır varsa durum `2` ile çık; kısmi rapor yine de üretilir                  |
+| `-i, --input <PATH>`            | `-`              | Girdi dosyası yolu; `-` standart girdiyi okur                                                                       |
+| `--format <FORMAT>`             | `auto`           | Ayrıştırıcı seçimi: `auto`, `authlog` veya `jsonl`                                                                 |
+| `--year <YEAR>`                 | Geçerli UTC yılı | Yıl içermeyen klasik syslog zaman damgalarına atanacak yıl (1970-9999); ISO syslog ve JSONL için yok sayılır        |
+| `--rules <PATH>`                | Paket kurallar   | Özel TOML kural dosyası yükle                                                                                      |
+| `--output-format <FORMAT>`      | `text`           | Çıktı biçimi: `text` veya `json`                                                                                   |
+| `-o, --output <PATH>`           | Standart çıktı   | Raporu standart çıktı yerine dosyaya yaz                                                                           |
+| `--fail-on-severity <SEVERITY>` | Kapalı           | Herhangi bir bulgu `info`, `low`, `medium`, `high` veya `critical` eşiğini karşılarsa `2` ile çık                  |
+| `--include-events`              | Kapalı           | JSON çıktısına normalleştirilmiş olayları ekle; `--output-format json` gerektirir                                  |
+| `--summary`                     | Kapalı           | Zaman aralığı, tür sayıları ve üst sıralamalar içeren olay özeti ekle                                              |
+| `--top <N>`                     | `5`              | `--summary`, `--sensitivity` veya `--blind-spots` ile her sıralı listede gösterilecek kayıt sayısı; 1-100 arası    |
+| `--sensitivity`                 | Kapalı           | Tide Gauge ekle: neredeyse tetiklenen gruplar ve karşı-olgu eşik/pencere ayar sonuçları                            |
+| `--blind-spots`                 | Kapalı           | Fog Bank ekle: görünürlük skoru, eksik alanlar, zaman boşlukları, sıralama denetimi ve sınıflandırılamayan programlar |
+| `--fail-on-malformed`           | Kapalı           | JSONL girdisinde bozuk satır varsa durum `2` ile çık; kısmi rapor yine de üretilir                                 |
 
 Örnek yardım komutu:
 
@@ -223,15 +278,18 @@ cargo run -- --help
 
 ### Linux authlog / syslog tarzı metin
 
-TIDEWATCH, aşağıdakine benzer yaygın kimlik doğrulama mesajlarını tanır:
+TIDEWATCH, klasik BSD syslog başlıklarını ve ISO-8601 önekli syslog başlıklarını tanır; aşağıdakine benzer yaygın kimlik doğrulama mesajlarını işler:
 
 ```text
 Oct  9 19:01:01 lab-host sshd[2101]: Failed password for analyst from 203.0.113.77 port 50101 ssh2
+2026-10-09T22:01:01.250+03:00 lab-host sshd[2101]: Failed password for analyst from 203.0.113.77 port 50101 ssh2
 ```
 
-Sınıflandırma desteklenen mesaj desenlerine dayanır. Ayrıştırıcının tanımadığı mesajlar sessizce atılmak yerine `other` olayı olarak görünür kalır.
+ISO biçimi de klasik biçim gibi host, program, PID, zaman damgası ve mesajı ayrıştırır; varsa UTC ofseti UTC'ye normalize edilir. Ofset içermeyen zaman damgası saf (naive) zaman damgası olarak kalır. ISO syslog ayrıştırması yaygın `zaman damgası host program[pid]: mesaj` düzenini hedefler; RFC 5424 yapılandırılmış veri dilbilgisinin tamamını kapsamaz.
 
-**Zaman damgası uyarısı:** klasik syslog zaman damgaları genellikle hem yılı hem saat dilimini içermez. TIDEWATCH bu zaman damgalarına geçerli UTC yılını atar; ancak özgün saat dilimi yalnızca satırdan çıkarılamaz. Hostlar veya yıl sınırları arasında korelasyon kurarken dikkatli olun. Yıl, tek bir çalıştırma içinde bir kez çözümlenir; böylece aynı rapor farklı yılları karıştırmaz.
+Sınıflandırma desteklenen mesaj desenlerine dayanır. Ayrıştırıcının tanımadığı mesajlar sessizce atılmak yerine `other` olayı olarak görünür kalır. Baştaki UTF-8 BOM, otomatik algılama ve ayrıştırmadan önce kaldırılır.
+
+**Zaman damgası uyarısı:** klasik syslog zaman damgaları genellikle hem yılı hem saat dilimini içermez. TIDEWATCH varsayılan olarak geçerli UTC yılını ya da `--year <YYYY>` (1970-9999) ile verilen yılı atar ve bunu tek bir çalıştırmada bir kez çözümler. Özgün saat dilimi yalnızca satırdan çıkarılamaz. Hostlar veya yıl sınırları arasında korelasyon kurarken dikkatli olun. `--year`, zaten yıl içeren ISO syslog veya JSONL satırlarını etkilemez.
 
 ### JSON Lines (JSONL)
 
@@ -239,9 +297,13 @@ JSONL girdisi, satır başına bir JSON nesnesi içerir. Ayrıştırıcı öncel
 
 Düz anahtarların yanı sıra iç içe alanlar da desteklenir. Yaygın eşlemeler: `host.name`, `process.name`, `process.pid`, `process.command_line`, `user.name`, `source.ip`, `client.ip`, `event.kind` ve `event.action`. Bir nokta içeren gerçek anahtar varsa, düz anahtar önceliklidir.
 
-RFC 3339, yaygın ISO benzeri ve tam sayı ya da ondalıklı epoch zaman damgaları desteklenir. `__REALTIME_TIMESTAMP` mikrosaniye olarak yorumlanır. Bozuk bir JSON satırı sayılır ve raporda sınıflandırılmamış bir olay olarak korunur. Otomasyonun bozuk bir satırı durum `2` koşulu olarak görmesini istiyorsanız `--fail-on-malformed` kullanın; kısmi rapor yine üretilir.
+RFC 3339, sayısal UTC ofsetli ISO benzeri dizeler, ofsetsiz saf ISO benzeri dizeler ve tam sayı ya da ondalıklı epoch zaman damgaları desteklenir. Ofsetli zaman damgaları UTC'ye normalize edilir; saf zaman damgaları saf kalır. `__REALTIME_TIMESTAMP` mikrosaniye olarak yorumlanır. Bozuk bir JSON satırı sayılır ve raporda sınıflandırılmamış bir olay olarak korunur. Otomasyonun bozuk bir satırı durum `2` koşulu olarak görmesini istiyorsanız `--fail-on-malformed` kullanın; kısmi rapor yine üretilir. Baştaki UTF-8 BOM kabul edilir.
 
 Örnek için [`examples/sample-jsonl.jsonl`](https://github.com/raxwqx/TIDEWATCH/blob/main/examples/sample-jsonl.jsonl) dosyasına bakın.
+
+### ISO syslog örneği
+
+[`examples/sample-iso-syslog.log`](https://github.com/raxwqx/TIDEWATCH/blob/main/examples/sample-iso-syslog.log) `+03:00` ofsetli sentetik ISO önekli satırlar içerir; zaman damgaları raporlarda UTC'ye normalize edilir. Bu örnek üzerinde bir denetim için [Fog Bank](#fog-bank-görünürlük-ve-kronoloji-denetimi) bölümüne bakın.
 
 ## Tespit kuralları
 
@@ -292,7 +354,7 @@ target/release/tidewatch \
 * Bir eşik kuralı, ilk uygun zaman penceresi gözlendiğinde kural/grup anahtarı başına en fazla bir uyarı üretir.
 * Kanıtlar, yapılandırılmış eşiğe ulaşmak veya sırayı tamamlamak için kullanılan olayları içerir.
 * ATT&CK referansları inceleme bağlamı sağlar; bir tekniğin kullanıldığını kanıtlamaz.
-* Eşikleri hem olumlu hem olumsuz örneklerle ayarlayarak gürültüyü ve yanlış pozitifleri anlayın.
+* Eşikleri hem olumlu hem olumsuz örneklerle ayarlayarak gürültüyü ve yanlış pozitifleri anlayın. Gerçek girdi üzerinde neredeyse tetiklenen grupları ve karşı-olgu eşik/pencere değişikliklerini görmek için `--sensitivity` ([Tide Gauge](#tide-gauge-neredeyse-tetiklenenler-ve-karşı-olgu-analizi)) kullanın.
 
 ## Olay özeti
 
@@ -327,13 +389,113 @@ JSON çıktısında aynı veriler, `--include-events` gerekmeden `event_summary`
 }
 ```
 
-`--top` 1 ile 100 arasında değer alır ve varsayılanı 5'tir. Eşit sayımlar değere göre sıralanır; böylece çıktı belirleyici kalır. Özet yalnızca ayrıştırılmış olayları yansıtır; kural ayarlamasının veya uyarı incelemesinin yerini tutmaz.
+`--top` 1 ile 100 arasında değer alır ve varsayılanı 5'tir. Eşit sayımlar değere göre sıralanır; böylece çıktı belirleyici kalır. Özet yalnızca ayrıştırılmış olayları yansıtır; kural ayarlamasının veya uyarı incelemesinin yerini tutmaz. Aynı `--top` sınırı [Tide Gauge](#tide-gauge-neredeyse-tetiklenenler-ve-karşı-olgu-analizi) bölümünde kural başına neredeyse tetiklenen grupları ve [Fog Bank](#fog-bank-görünürlük-ve-kronoloji-denetimi) bölümünde sınıflandırılamayan program kayıtlarını da sınırlar.
+
+## Tide Gauge: neredeyse tetiklenenler ve karşı-olgu analizi
+
+`--sensitivity`, uyarıları tamamlayan bir kural ayarlama görünümü ekler. Standart tespitler “ne tetiklendi?” sorusunu yanıtlar. Tide Gauge ise “neyin tetiklenmesine az kaldı ve hangi tek parametreli değişiklik daha fazla uyarı üretirdi?” sorusunu yanıtlar.
+
+```bash
+target/release/tidewatch --input examples/sample-auth.log --sensitivity --top 5
+```
+
+Etkin her kural için metin raporu temel uyarı sayısını, neredeyse tetiklenen grupları ve karşı-olgu sonuçlarını gösterir. JSON raporları aynı veriyi `sensitivity` altında sunar:
+
+* **Neredeyse tetiklenen gruplar (eşik kuralları):** eşiğe ulaşmayan, eksik miktar, gözlenen tepe ve gereken pencereye göre sıralanan gruplar. `observed_peak`, herhangi bir yapılandırılmış pencere içindeki en yüksek eşleşen olay sayısıdır. `threshold > 1` için tespit davranışıyla uyumlu olarak zaman damgalı olaylar gerekir. `threshold = 1` kurallarında neredeyse tetiklenen grup olmaz; çünkü gruplanmış tek eşleşme zaten uyarı üretir.
+* **Neredeyse tetiklenen gruplar (`failure_then_success` kuralları):** yapılandırılmış geriye bakış penceresi içinde eşikten daha az eşleşen başarısızlık içeren bir başarı olayı. `observed_peak`, bir başarıdan önce pencerede görülen en yüksek başarısızlık sayısıdır. Daha önce yeterince başarısızlık varsa ve eşiğe yalnızca daha geniş pencereyle ulaşılabiliyorsa grup `observed_peak: 0` ile görünebilir; bu durumda `min_threshold_to_alert` atlanır ve `min_window_seconds` doldurulur.
+* **Ayar alanları:** `shortfall`, mevcut mantık içinde eksik kalan eşleşen olay sayısıdır; `min_threshold_to_alert`, (sıfır olmayan bir tepe varsa) mevcut pencereyle grubu tetikleyecek en yüksek eşiktir; `min_window_seconds`, yeterli olay varsa eşiğe ulaşmak için gereken en küçük pencere uzunluğudur.
+* **Karşı-olgular:** kural klonlanıp aday daha düşük eşiklerle (`threshold - 1`, yaklaşık yarısı, `1` ve neredeyse tetiklenen tepe değerleri) ve daha geniş pencerelerle (`+%25`, `+%50`, `+%100`) yeniden çalıştırılır. Yalnızca ek uyarı üreten değişiklikler listelenir. `alerts` değiştirilmiş kuralın toplamıdır; `additional_alerts` temel çizgiye göre kazanımdır.
+
+Karşı-olgular verilen girdi üzerinde yapılan deneylerdir, evrensel öneriler değildir. Yalnızca tek parametreli değişiklikleri kapsar, kurallar arası uyarı etkileşimlerini yok sayar ve yalnızca ayrıştırıcının tanıdığı olayları görür. Kuralları hem olumlu hem olumsuz örneklerle ayarlayın ve ortaya çıkan uyarıları inceleyin. `--top`, kural başına gösterilen neredeyse tetiklenen grup sayısını sınırlar (varsayılan 5, 1-100); karşı-olgu eşik adayları bu raporlanan tepeleri kullanır.
+
+Kısaltılmış JSON örneği:
+
+```json
+{
+  "sensitivity": {
+    "rules": [
+      {
+        "rule_id": "SSH-001",
+        "condition": "threshold",
+        "threshold": 8,
+        "window_seconds": 300,
+        "group_by": "source_ip",
+        "baseline_alerts": 0,
+        "near_misses": [
+          {
+            "group": "203.0.113.50",
+            "observed_peak": 7,
+            "shortfall": 1,
+            "min_threshold_to_alert": 7,
+            "min_window_seconds": 340
+          }
+        ],
+        "counterfactuals": [
+          { "change": "threshold 8 -> 7", "alerts": 1, "additional_alerts": 1 },
+          { "change": "window_seconds 300 -> 375 (+25%)", "alerts": 1, "additional_alerts": 1 }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Gerçek kural nesneleri ayrıca `name` ve `severity` içerir. `--sensitivity` hem metin hem JSON raporlarında çalışır, `--include-events` gerektirmez ve uyarıları veya çıkış kodlarını asla değiştirmez.
+
+## Fog Bank: görünürlük ve kronoloji denetimi
+
+`--blind-spots`, ayrıştırılmış akışın gözlemlenebilirlik denetimini ekler. Triyajı dürüst tutmayı amaçlar: düşük uyarı sayısı temiz bir hosta işaret edebileceği gibi ayrıştırıcının anlamadığı satırlara, eksik zaman damgalarına veya birbiriyle uyuşmayan saatlere de işaret edebilir.
+
+```bash
+target/release/tidewatch \
+  --input examples/sample-iso-syslog.log \
+  --summary \
+  --blind-spots
+```
+
+Metin raporu bir `Fog Bank` bloğu ekler; JSON raporları aynı veriyi `blind_spots` altında sunar:
+
+* `visibility_score` (0-100): ayrıştırılmış olaylar üzerinden `floor((50 * classified + 30 * with_timestamp + 20 * coherent) / events_total)` ile hesaplanan, 100 ile sınırlanan ağırlıklı yapısal skor; burada `coherent = with_timestamp - out_of_order_events`. Boş girdi `0` alır. Eksik host, program, kullanıcı veya kaynak IP alanları raporlanır ancak düşülmez; çünkü bazı meşru olay türleri bu alanları taşımaz (örneğin yerel hesap değişikliklerinde kaynak IP yoktur).
+* Ayrıştırıcı kapsamı: `events_total`, `classified_events`, `unclassified_events` ve `malformed_json_lines`.
+* Eksik alanlar: zaman damgası, host, program, kullanıcı ve kaynak IP içermeyen olay sayıları.
+* Kronoloji: `out_of_order_events`, dosya sırasında bir önceki zaman damgalı olaydan daha eski olan zaman damgalı olayları sayar; `max_backward_seconds` en büyük geriye sıçramadır. `largest_gap`, kronolojik olarak sıralanmış komşu zaman damgaları arasındaki en büyük aralıktır (`start`, `end`, `seconds`); iki zaman damgasından az varsa atlanır.
+* Ayrıştırıcı kör noktaları: `top_unclassified_programs`, `other` olaylarına iliştirilmiş en sık programları `--top` ile sınırlı olarak listeler; program adı ayrıştırılamadıysa `(unknown)` kullanılır.
+
+Kısaltılmış JSON örneği:
+
+```json
+{
+  "blind_spots": {
+    "visibility_score": 76,
+    "events_total": 3,
+    "classified_events": 2,
+    "unclassified_events": 1,
+    "malformed_json_lines": 0,
+    "events_with_timestamp": 3,
+    "events_without_timestamp": 0,
+    "events_without_host": 0,
+    "events_without_program": 0,
+    "events_without_user": 1,
+    "events_without_source_ip": 1,
+    "out_of_order_events": 1,
+    "max_backward_seconds": 61,
+    "largest_gap": {
+      "start": "2026-10-09T19:00:00",
+      "end": "2026-10-09T19:01:01",
+      "seconds": 61
+    },
+    "top_unclassified_programs": [{ "value": "custom", "count": 1 }]
+  }
+}
+```
+
+Skor yalnızca ayrıştırma kapsamını, zaman damgası varlığını ve sıralamayı kapsar. Kaynak hostun her ilgili eylemi loglayıp loglamadığını, zaman damgasının doğru olup olmadığını veya sınıflandırılamayan satırın kötü niyetli olup olmadığını bilemez. Eksik alanlar bir olay türü için normal olabilir; sıra dışı veya boşluklu zaman damgaları birden çok hosttan, saat kaymasından ya da klasik syslog yıl çıkarımından kaynaklanabilir. Fog Bank kayıtlarını hüküm değil inceleme hatırlatıcısı olarak değerlendirin. `--blind-spots` hem metin hem JSON raporlarında çalışır, `--include-events` gerektirmez ve uyarıları veya çıkış kodlarını asla değiştirmez.
 
 ## Raporlar ve kanıtlar
 
 Metin çıktısı etkileşimli triyaj için tasarlanmıştır. JSON çıktısı otomasyon ve ileri işleme yöneliktir.
 
-Raporlar bir şema sürümü ve araç sürümü, girdi biçimi ve ayrıştırma özeti, uyarılar, önem toplamları ve kanıtlar sağlar. JSON şema sürümü `2`, `--summary` ile üretilen isteğe bağlı `event_summary` nesnesini ekler. Her uyarı şunları içerebilir:
+Raporlar bir şema sürümü ve araç sürümü, girdi biçimi ve ayrıştırma özeti, uyarılar, önem toplamları ve kanıtlar sağlar. JSON şema sürümü `3`, `--sensitivity` ile üretilen isteğe bağlı `sensitivity` ve `--blind-spots` ile üretilen `blind_spots` nesnelerini, ayrıca şema sürümü `2` ile gelen `--summary` çıktısı `event_summary` nesnesini içerir. İsteğe bağlı bölümler yalnızca istendiğinde eklenir. Her uyarı şunları içerebilir:
 
 * Sabit kural kimliği, başlık, önem derecesi ve analist odaklı açıklama.
 * Gözlenen olay sayısı ve varsa kaynak IP veya kullanıcı pivotları.
@@ -361,19 +523,20 @@ Yeniden kontrol etmeden önce Rust biçimlendirmesini uygulamak için:
 cargo fmt
 ```
 
-GitHub Actions; gönderimler ve pull request'ler için projeyi Ubuntu, Windows ve macOS üzerinde derleyip test eder, ayrıca biçimlendirme, Clippy, sürüm derlemesi ve örnek duman testlerini çalıştırır. Yeni bir ayrıştırıcı deseni veya kural eklerken temsili olumlu ve olumsuz örnekler ile zaman damgası ya da eksik alan sınır durumlarını kapsayan testler ekleyin.
+GitHub Actions; gönderimler ve pull request'ler için projeyi Ubuntu, Windows ve macOS üzerinde derleyip test eder, ayrıca biçimlendirme, Clippy, sürüm derlemesi ve örnek duman testlerini çalıştırır. Duman testleri klasik authlog ve ISO syslog örneklerinde `--summary`, `--sensitivity` ve `--blind-spots` seçeneklerini, JSONL örneğinde ise JSON çıktısını çalıştırır. Yerel birim ve CLI testleri ayrıştırıcı desenlerini, ISO ofset normalleştirmesini, `--year` seçeneğini, BOM işlemeyi, neredeyse tetiklenen/karşı-olgu mantığını, görünürlük denetimini ve çıkış davranışını kapsar. Yeni bir ayrıştırıcı deseni veya kural eklerken temsili olumlu ve olumsuz örnekler ile zaman damgası ya da eksik alan sınır durumlarını kapsayan testler ekleyin.
 
 ## Mimari
 
 Uygulama odaklı Rust modüllerine ayrılmıştır:
 
-| **Modül**   | **Sorumluluk**                                                                       |
-| ----------- | ------------------------------------------------------------------------------------ |
-| `parser`    | Biçim seçimi, syslog/JSONL ayrıştırma, iç içe alan çözümleme, olay sınıflandırma ve istatistikler |
-| `model`     | Normalleştirilmiş olaylar, önem seviyeleri, uyarılar ve kanıt türleri                |
-| `detection` | TOML kural doğrulama, gruplama anahtarları, eşik pencereleri ve sıra korelasyonu     |
-| `report`    | İnsan tarafından okunabilir çıktı, JSON rapor oluşturma ve olay özeti toplama         |
-| `main`      | CLI argümanları, dosya/standart girdi, rapor çıktısı ve çıkış kodları                |
+| **Modül**   | **Sorumluluk**                                                                                     |
+| ----------- | -------------------------------------------------------------------------------------------------- |
+| `parser`    | Biçim seçimi, klasik/ISO syslog ve JSONL ayrıştırma, zaman normalleştirme, olay sınıflandırma ve istatistikler |
+| `model`     | Normalleştirilmiş olaylar, önem seviyeleri, uyarılar ve kanıt türleri                              |
+| `detection` | TOML kural doğrulama, gruplama anahtarları, eşik pencereleri ve sıra korelasyonu                   |
+| `insight`   | Tide Gauge neredeyse tetiklenen/karşı-olgu analizi ve Fog Bank görünürlük/kronoloji denetimi        |
+| `report`    | İnsan tarafından okunabilir çıktı, JSON rapor oluşturma ve isteğe bağlı analiz bölümleri            |
+| `main`      | CLI argümanları, dosya/standart girdi, yıl geçersiz kılma, rapor çıktısı ve çıkış kodları           |
 
 Hat ve tasarım notları için [`docs/ARCHITECTURE.md`](https://github.com/raxwqx/TIDEWATCH/blob/main/docs/ARCHITECTURE.md) dosyasına bakın.
 
@@ -381,10 +544,12 @@ Hat ve tasarım notları için [`docs/ARCHITECTURE.md`](https://github.com/raxwq
 
 * TIDEWATCH çevrimdışı bir triyaj yardımcısıdır; tam bir SIEM, EDR veya otomatik olay müdahale platformu değildir.
 * Mevcut paket tespitler seçili Linux kimlik doğrulama ve hesap yönetimi desenlerine odaklanır; kapsam kapsamlı değildir.
-* Dağıtıma özgü log biçimleri ve yoğun özelleştirilmiş syslog şablonları ayrıştırıcı güncellemeleri gerektirebilir.
-* Eksik, yanlış veya saat dilimi belirsiz zaman damgaları olay sıralamasına ve korelasyona olan güveni azaltır.
+* Dağıtıma özgü log biçimleri ve yoğun özelleştirilmiş syslog şablonları ayrıştırıcı güncellemeleri gerektirebilir. ISO syslog ayrıştırması yaygın `zaman damgası host program[pid]: mesaj` biçimini kapsar, RFC 5424 yapılandırılmış verisini kapsamaz.
+* Eksik, yanlış veya saat dilimi belirsiz zaman damgaları olay sıralamasına ve korelasyona olan güveni azaltır. Klasik syslog satırlarında saat dilimi yoktur; `--year` yalnızca yılı çözer.
 * Bazı log alanları eksik veya sahte olabilir. Eşleşen bir kaynak IP veya kullanıcı adı tek başına atıf için yeterli değildir.
 * `--summary` sayıları ayrıştırılmış olay akışını tanımlar; ayrıştırıcının tanımadığı mesajlar `other` olarak kalır ve bir pivotu ham logdan daha küçük gösterebilir.
+* Tide Gauge neredeyse tetiklenenleri ve karşı-olgular yalnızca ayrıştırılmış olayları ve tek parametreli kural değişikliklerini yansıtır. Kaçırılmış saldırı, istatistiksel anlamlılık veya güvenli eşik kanıtı değil ayar ipuçlarıdır.
+* Fog Bank görünürlük skoru verilen akış üzerinde yapısal bir sezgiseldir. Hiç loglanmayanları bilemez; bir hostun ele geçirildiğini veya logun doğruluğunu yargılamaz.
 * Paket eşikler başlangıç değerleridir, evrensel politika değildir. Meşru etkinlik uyarı üretebilir ve desteklenmeyen saldırı desenleri tespit edilemeyebilir.
 * Araç yalnızca verilen girdiyi analiz eder; logları sürekli toplamaz, bir hostu gerçek zamanlı izlemez veya iyileştirme eylemleri gerçekleştirmez.
 
@@ -392,7 +557,7 @@ Hat ve tasarım notları için [`docs/ARCHITECTURE.md`](https://github.com/raxwq
 
 TIDEWATCH'i yalnızca sahip olduğunuz veya açıkça analiz etme yetkiniz bulunan loglarda kullanın. Proje; savunma amaçlı inceleme, güvenlik öğrenimi ve olay triyajı iş akışları için tasarlanmıştır.
 
-TIDEWATCH ağları taramaz, uzak bağlantılar açmaz veya girdi loglarını yüklemez. Kaynak logları ve raporları, geldikleri sistemin erişim ve saklama gereksinimleriyle aynı şekilde koruyun.
+TIDEWATCH ağları taramaz, uzak bağlantılar açmaz veya girdi loglarını yüklemez. Kaynak logları ve raporları, geldikleri sistemin erişim ve saklama gereksinimleriyle aynı şekilde koruyun. Hassasiyet çıktısı grup pivot değerleri (IP adresleri veya kullanıcı adları), Fog Bank çıktısı ise `--include-events` olmadan bile sınıflandırılamayan program adları, zaman damgaları ve eksik alan sayıları içerebilir; paylaşmadan önce gözden geçirin.
 
 Bu projeyle ilgili güvenlik açığı bildirimleri için [`SECURITY.md`](https://github.com/raxwqx/TIDEWATCH/blob/main/SECURITY.md) dosyasına başvurun.
 
@@ -400,9 +565,10 @@ Bu projeyle ilgili güvenlik açığı bildirimleri için [`SECURITY.md`](https:
 
 Test ve tasarım incelemesine tabi olmak üzere olası gelecek çalışmalar:
 
-* Ek Linux denetim ve kimlik doğrulama log varyantları için daha geniş, örnek destekli ayrıştırma.
+* Ek Linux denetim, RFC 5424 ve kimlik doğrulama log varyantları için daha geniş, örnek destekli ayrıştırma.
 * Tespit sınır durumları için daha fazla olumsuz test ve regresyon örneği.
 * Kural davranışını belirleyici ve açıklanabilir tutarken ek korelasyon temelleri.
+* Daha zengin Tide Gauge karşı-olguları (birleşik eşik/pencere taramaları ve grup bazlı kapsam) ile isteğe bağlı geçmiş hassasiyet karşılaştırması.
 * İsteğe bağlı HTML veya zaman çizelgesi odaklı rapor çıktısı.
 
 Bunlar mevcut sürümdeki yetenekler değil, fikirlerdir.

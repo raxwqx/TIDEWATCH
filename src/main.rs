@@ -6,8 +6,9 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, ValueEnum};
 use tidewatch::detection::{detect, load_rules};
+use tidewatch::insight::{BlindSpotReport, SensitivityReport};
 use tidewatch::model::Severity;
-use tidewatch::parser::{InputFormat, parse_input};
+use tidewatch::parser::{InputFormat, parse_input_with_year};
 use tidewatch::report::{EventSummary, Report, render_text};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -27,6 +28,10 @@ struct Cli {
     /// Input parser. 'auto' selects JSONL when the first non-empty line is a JSON object.
     #[arg(long, value_enum, default_value = "auto")]
     format: InputFormat,
+
+    /// Year (1970-9999) to assign to classic syslog timestamps that omit a year.
+    #[arg(long, value_parser = parse_year)]
+    year: Option<i32>,
 
     /// Optional TOML detection-rule file. The bundled rules are used when omitted.
     #[arg(long)]
@@ -52,9 +57,17 @@ struct Cli {
     #[arg(long, default_value_t = false)]
     summary: bool,
 
-    /// Number of entries per top list when --summary is enabled (1-100).
+    /// Number of entries per ranked list with --summary, --sensitivity, or --blind-spots (1-100).
     #[arg(long, default_value_t = 5, value_parser = parse_top)]
     top: usize,
+
+    /// Add a Tide Gauge section: near-miss groups and counterfactual rule tuning.
+    #[arg(long, default_value_t = false)]
+    sensitivity: bool,
+
+    /// Add a Fog Bank section: visibility, missing fields, timestamp gaps, and ordering audit.
+    #[arg(long, default_value_t = false)]
+    blind_spots: bool,
 
     /// Return exit status 2 when JSONL input contains malformed lines.
     #[arg(long, default_value_t = false)]
@@ -69,6 +82,17 @@ fn parse_top(raw: &str) -> Result<usize, String> {
         Ok(value)
     } else {
         Err("top must be between 1 and 100".to_owned())
+    }
+}
+
+fn parse_year(raw: &str) -> Result<i32, String> {
+    let value: i32 = raw
+        .parse()
+        .map_err(|_| "year must be a four-digit integer".to_owned())?;
+    if (1970..=9999).contains(&value) {
+        Ok(value)
+    } else {
+        Err("year must be between 1970 and 9999".to_owned())
     }
 }
 
@@ -96,12 +120,18 @@ fn execute() -> Result<u8> {
     );
 
     let input_text = read_input(&cli.input)?;
-    let parsed = parse_input(&input_text, cli.format);
+    let parsed = parse_input_with_year(&input_text, cli.format, cli.year);
     let rules = load_rules(cli.rules.as_deref())?;
     let alerts = detect(&parsed.events, &rules);
     let event_summary = cli
         .summary
         .then(|| EventSummary::from_events(&parsed.events, cli.top));
+    let sensitivity = cli
+        .sensitivity
+        .then(|| SensitivityReport::from_events(&parsed.events, &rules, cli.top));
+    let blind_spots = cli
+        .blind_spots
+        .then(|| BlindSpotReport::from_events(&parsed.events, &parsed.stats, cli.top));
     let include_events = if cli.include_events {
         Some(parsed.events.clone())
     } else {
@@ -117,6 +147,8 @@ fn execute() -> Result<u8> {
         &parsed.stats,
         alerts,
         event_summary,
+        sensitivity,
+        blind_spots,
         include_events,
         VERSION,
     );

@@ -28,6 +28,8 @@ TIDEWATCH does not intentionally send data over the network. It reads local file
 
 JSON reports produced with `--include-events` preserve normalized event messages and pivots. Treat those reports with at least the same care as the source logs.
 
+`--sensitivity` reports group pivot values for near-miss groups, and `--blind-spots` reports unclassified program names, timestamps, and missing-field counts. These sections can still reveal operational details even without `--include-events`; review and redact them before sharing. Counterfactual tuning output is decision support for rule review, not evidence that a tuning change is safe or that an attack occurred.
+
 ## Dependency and CI hygiene
 
 The repository uses Dependabot for Cargo and GitHub Actions updates, runs formatting, linting, tests, and release builds in CI, and keeps dependency vulnerabilities visible through GitHub security alerts. Reports about a vulnerable dependency are welcome even when TIDEWATCH itself is not directly exploitable.

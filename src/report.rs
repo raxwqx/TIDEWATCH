@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use chrono::{NaiveDateTime, Utc};
 use serde::Serialize;
 
+use crate::insight::{BlindSpotReport, SensitivityReport};
 use crate::model::{Alert, LogEvent, Severity};
 use crate::parser::ParseStats;
 
@@ -107,6 +108,10 @@ pub struct Report {
     pub summary: ReportSummary,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_summary: Option<EventSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sensitivity: Option<SensitivityReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blind_spots: Option<BlindSpotReport>,
     pub alerts: Vec<Alert>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub events: Option<Vec<LogEvent>>,
@@ -120,6 +125,8 @@ impl Report {
         stats: &ParseStats,
         alerts: Vec<Alert>,
         event_summary: Option<EventSummary>,
+        sensitivity: Option<SensitivityReport>,
+        blind_spots: Option<BlindSpotReport>,
         events: Option<Vec<LogEvent>>,
         version: &str,
     ) -> Self {
@@ -148,7 +155,7 @@ impl Report {
             alerts_by_severity,
         };
         Self {
-            schema_version: "2".to_owned(),
+            schema_version: "3".to_owned(),
             tool: "TIDEWATCH".to_owned(),
             version: version.to_owned(),
             generated_at: Utc::now().to_rfc3339(),
@@ -156,6 +163,8 @@ impl Report {
             detected_input_format,
             summary,
             event_summary,
+            sensitivity,
+            blind_spots,
             alerts,
             events,
         }
@@ -183,6 +192,12 @@ pub fn render_text(report: &Report) -> String {
     output.push_str(&format!("Alerts: {}\n", summary.alerts_total));
     if let Some(event_summary) = &report.event_summary {
         render_event_overview(&mut output, event_summary);
+    }
+    if let Some(sensitivity) = &report.sensitivity {
+        render_sensitivity(&mut output, sensitivity);
+    }
+    if let Some(blind_spots) = &report.blind_spots {
+        render_blind_spots(&mut output, blind_spots);
     }
     output.push_str(&"=".repeat(76));
     output.push('\n');
@@ -237,6 +252,106 @@ pub fn render_text(report: &Report) -> String {
     output.push('\n');
     output.push_str("Note: findings are investigative leads, not proof of compromise. Validate against surrounding telemetry.\n");
     output
+}
+
+fn render_sensitivity(output: &mut String, sensitivity: &SensitivityReport) {
+    output.push_str("Tide Gauge (near-miss and counterfactual rule sensitivity)\n");
+    if sensitivity.rules.is_empty() {
+        output.push_str("  No enabled rules to analyze.\n");
+        return;
+    }
+    for rule in &sensitivity.rules {
+        output.push_str(&format!(
+            "  {} [{}] {} | condition={} threshold={} window_seconds={} group_by={} | baseline alerts={}\n",
+            rule.rule_id,
+            rule.severity.as_str().to_ascii_uppercase(),
+            rule.name,
+            rule.condition,
+            rule.threshold,
+            rule.window_seconds,
+            rule.group_by,
+            rule.baseline_alerts
+        ));
+        if rule.near_misses.is_empty() {
+            output.push_str("    near misses: none\n");
+        } else {
+            output.push_str("    near misses:\n");
+            for near_miss in &rule.near_misses {
+                output.push_str(&format!(
+                    "      group={} | peak={}/{} | short_by={}",
+                    near_miss.group, near_miss.observed_peak, rule.threshold, near_miss.shortfall
+                ));
+                if let Some(threshold) = near_miss.min_threshold_to_alert {
+                    output.push_str(&format!(" | min_threshold={threshold}"));
+                }
+                if let Some(window) = near_miss.min_window_seconds {
+                    output.push_str(&format!(" | min_window_seconds={window}"));
+                }
+                output.push('\n');
+            }
+        }
+        if rule.counterfactuals.is_empty() {
+            output.push_str("    counterfactuals: none\n");
+        } else {
+            output.push_str("    counterfactuals:\n");
+            for counterfactual in &rule.counterfactuals {
+                output.push_str(&format!(
+                    "      {} => {} alerts (+{})\n",
+                    counterfactual.change, counterfactual.alerts, counterfactual.additional_alerts
+                ));
+            }
+        }
+    }
+}
+
+fn render_blind_spots(output: &mut String, report: &BlindSpotReport) {
+    output.push_str("Fog Bank (visibility and chronology audit)\n");
+    output.push_str(&format!(
+        "  Visibility score: {}/100\n",
+        report.visibility_score
+    ));
+    output.push_str(&format!(
+        "  Parser: {}/{} classified | {} unclassified | {} malformed JSON\n",
+        report.classified_events,
+        report.events_total,
+        report.unclassified_events,
+        report.malformed_json_lines
+    ));
+    output.push_str(&format!(
+        "  Missing fields: timestamp={} host={} program={} user={} source_ip={}\n",
+        report.events_without_timestamp,
+        report.events_without_host,
+        report.events_without_program,
+        report.events_without_user,
+        report.events_without_source_ip
+    ));
+    output.push_str(&format!(
+        "  Chronology: {} out-of-order event(s)",
+        report.out_of_order_events
+    ));
+    if let Some(backward) = report.max_backward_seconds {
+        output.push_str(&format!(" (max backward {backward}s)"));
+    }
+    match &report.largest_gap {
+        Some(gap) => output.push_str(&format!(
+            " | largest gap {}s ({} -> {})",
+            gap.seconds, gap.start, gap.end
+        )),
+        None => output.push_str(" | largest gap unavailable"),
+    }
+    output.push('\n');
+    if !report.top_unclassified_programs.is_empty() {
+        let programs = report
+            .top_unclassified_programs
+            .iter()
+            .map(|entry| format!("{}={}", entry.value, entry.count))
+            .collect::<Vec<_>>()
+            .join(", ");
+        output.push_str(&format!("  Unclassified by program: {programs}\n"));
+    }
+    output.push_str(
+        "  Note: score covers parser, timestamp, and ordering visibility only; it cannot detect lines that were never logged.\n",
+    );
 }
 
 fn render_event_overview(output: &mut String, summary: &EventSummary) {

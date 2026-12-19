@@ -45,7 +45,10 @@ jobs:
         run: cargo build --release
 
       - name: Authentication-log smoke test
-        run: cargo run --release -- --input examples/sample-auth.log --summary --top 5
+        run: cargo run --release -- --input examples/sample-auth.log --summary --sensitivity --blind-spots --top 5
+
+      - name: ISO syslog smoke test
+        run: cargo run --release -- --input examples/sample-iso-syslog.log --summary --sensitivity --blind-spots
 
       - name: JSONL smoke test
         run: cargo run --release -- --input examples/sample-jsonl.jsonl --format jsonl --output-format json

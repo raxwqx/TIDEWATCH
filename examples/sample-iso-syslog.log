@@ -1,0 +1,4 @@
+2026-10-09T22:01:01.250+03:00 lab-host sshd[2101]: Failed password for analyst from 203.0.113.77 port 50101 ssh2
+2026-10-09T22:01:05.500+03:00 lab-host sshd[2101]: Failed password for analyst from 203.0.113.77 port 50102 ssh2
+2026-10-09T22:01:12.000+03:00 lab-host sshd[2101]: Failed password for analyst from 203.0.113.77 port 50103 ssh2
+2026-10-09T22:01:19.125+03:00 lab-host sudo[2121]: styx : TTY=pts/0 ; PWD=/home/styx ; USER=root ; COMMAND=/usr/bin/id
