@@ -55,3 +55,14 @@ target/release/tidewatch \
 ```
 
 Use `--summary` to confirm that the parser sees the event kinds your rule expects. A rule that never matches may be looking for a kind that the input does not produce.
+
+## Tuning with Tide Gauge
+
+`--sensitivity` analyzes every enabled rule without changing alerts or exit codes. For each rule it reports baseline alerts, near-miss groups, and counterfactual rule variants that would add alerts:
+
+- Threshold rules with `threshold = 1` do not produce near misses because a single grouped match already fires.
+- Threshold rules with `threshold > 1` report groups whose peak matching-event count inside `window_seconds` is below the threshold, along with the shortfall, the highest threshold that would qualify, and the minimum window that could include enough events if enough exist. Only timestamped events are counted for these windowed peaks, matching detection behavior.
+- `failure_then_success` rules report groups with a success event where fewer than `threshold` matching failures were within the configured window before that success. The peak is the highest in-window failure count before a success. A group with zero in-window failures can still appear when enough earlier failures exist for widening the window to reach the threshold (`min_window_seconds` is present and `min_threshold_to_alert` is omitted).
+- Counterfactual entries are real re-evaluations of the rule with a lower threshold (`threshold-1`, about half, `1`, and near-miss peaks) or a wider window (+25%, +50%, +100%). Only variants that produce at least one additional alert for that rule are listed. They are single-parameter experiments, not claims that a tuning change is appropriate.
+
+Near-miss and counterfactual output can reveal sensitive group values such as IP addresses or usernames; handle it like alert evidence.

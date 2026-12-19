@@ -5,3 +5,4 @@
 .env
 
 !examples/sample-auth.log
+!examples/sample-iso-syslog.log

@@ -18,12 +18,31 @@ pub enum RuleCondition {
     FailureThenSuccess,
 }
 
+impl RuleCondition {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Threshold => "threshold",
+            Self::FailureThenSuccess => "failure_then_success",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GroupBy {
     SourceIp,
     User,
     SourceIpUser,
+}
+
+impl GroupBy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SourceIp => "source_ip",
+            Self::User => "user",
+            Self::SourceIpUser => "source_ip_user",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -252,7 +271,7 @@ fn group_matching_events<'a>(
     groups
 }
 
-fn grouping_key(event: &LogEvent, group_by: GroupBy) -> Option<String> {
+pub(crate) fn grouping_key(event: &LogEvent, group_by: GroupBy) -> Option<String> {
     match group_by {
         GroupBy::SourceIp => event.source_ip.map(|ip| ip.to_string()),
         GroupBy::User => event.user.clone().filter(|user| !user.is_empty()),

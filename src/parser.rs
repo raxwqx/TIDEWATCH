@@ -14,6 +14,12 @@ static SYSLOG_HEADER: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("valid syslog header regex")
 });
+static ISO_SYSLOG_HEADER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?P<ts>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)\s+(?P<host>\S+)\s+(?P<program>[^\s\[]+)(?:\[(?P<pid>\d+)\])?:\s*(?P<message>.*)$",
+    )
+    .expect("valid ISO syslog header regex")
+});
 static SSH_FAILURE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)Failed (?:password|publickey|keyboard-interactive/pam|gssapi-with-mic|hostbased|none) for (?:(?:invalid|illegal) user\s+)?(?P<user>[^\s]+) from (?P<ip>[0-9a-fA-F:.]+)")
         .expect("valid SSH failure regex")
@@ -34,7 +40,7 @@ static USER_ADDED: LazyLock<Regex> = LazyLock::new(|| {
         .expect("valid user-add regex")
 });
 static PASSWORD_CHANGED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)password (?:changed|updated) for (?P<user>[^\s.]+)")
+    Regex::new(r"(?i)password (?:changed|updated) for (?P<user>[^\s,;:()]+)")
         .expect("valid password-change regex")
 });
 static SESSION_OPENED: LazyLock<Regex> = LazyLock::new(|| {
@@ -65,6 +71,20 @@ pub struct ParsedInput {
 }
 
 pub fn parse_input(input: &str, requested_format: InputFormat) -> ParsedInput {
+    parse_input_with_year(input, requested_format, None)
+}
+
+/// Parse input, optionally forcing the year assigned to classic syslog
+/// timestamps. Classic syslog lines omit the year; when `syslog_year` is
+/// `None`, the current UTC year is used and resolved once for the whole run.
+pub fn parse_input_with_year(
+    input: &str,
+    requested_format: InputFormat,
+    syslog_year: Option<i32>,
+) -> ParsedInput {
+    // Strip a UTF-8 BOM so JSONL auto-detection and the first header parse
+    // cleanly on files exported from Windows tools.
+    let input = input.strip_prefix('\u{feff}').unwrap_or(input);
     let detected_format = match requested_format {
         InputFormat::Auto => detect_format(input),
         explicit => explicit,
@@ -73,7 +93,7 @@ pub fn parse_input(input: &str, requested_format: InputFormat) -> ParsedInput {
     let mut stats = ParseStats::default();
     // Resolve the year once so every classic syslog timestamp in one run uses the
     // same year, even if parsing crosses a New Year boundary.
-    let syslog_year = Utc::now().year();
+    let syslog_year = syslog_year.unwrap_or_else(|| Utc::now().year());
 
     for (index, line) in input.lines().enumerate() {
         stats.lines_seen += 1;
@@ -121,27 +141,45 @@ fn detect_format(input: &str) -> InputFormat {
 
 fn parse_authlog_line(line: &str, line_number: usize, syslog_year: i32) -> LogEvent {
     let (timestamp, host, program, pid, message) =
-        if let Some(captures) = SYSLOG_HEADER.captures(line) {
+        if let Some(captures) = ISO_SYSLOG_HEADER.captures(line) {
+            let timestamp = captures
+                .name("ts")
+                .and_then(|value| parse_iso_timestamp(value.as_str()));
+            extract_header(&captures, timestamp)
+        } else if let Some(captures) = SYSLOG_HEADER.captures(line) {
             let timestamp = captures
                 .name("ts")
                 .and_then(|value| parse_syslog_timestamp(value.as_str(), syslog_year));
-            let host = captures.name("host").map(|value| value.as_str().to_owned());
-            let program = captures
-                .name("program")
-                .map(|value| value.as_str().to_owned());
-            let pid = captures
-                .name("pid")
-                .and_then(|value| value.as_str().parse::<u32>().ok());
-            let message = captures
-                .name("message")
-                .map(|value| value.as_str())
-                .unwrap_or_default();
-            (timestamp, host, program, pid, message)
+            extract_header(&captures, timestamp)
         } else {
-            (None, None, None, None, line)
+            (None, None, None, None, line.to_owned())
         };
 
-    classify_message(line_number, timestamp, host, program, pid, message)
+    classify_message(line_number, timestamp, host, program, pid, &message)
+}
+
+fn extract_header(
+    captures: &regex::Captures<'_>,
+    timestamp: Option<NaiveDateTime>,
+) -> (
+    Option<NaiveDateTime>,
+    Option<String>,
+    Option<String>,
+    Option<u32>,
+    String,
+) {
+    let host = captures.name("host").map(|value| value.as_str().to_owned());
+    let program = captures
+        .name("program")
+        .map(|value| value.as_str().to_owned());
+    let pid = captures
+        .name("pid")
+        .and_then(|value| value.as_str().parse::<u32>().ok());
+    let message = captures
+        .name("message")
+        .map(|value| value.as_str().to_owned())
+        .unwrap_or_default();
+    (timestamp, host, program, pid, message)
 }
 
 fn parse_jsonl_line(line: &str, line_number: usize) -> (LogEvent, bool) {
@@ -288,7 +326,9 @@ fn classify_message(
     }
     if let Some(captures) = PASSWORD_CHANGED.captures(message) {
         event.kind = EventKind::PasswordChanged;
-        event.user = captures.name("user").map(|value| value.as_str().to_owned());
+        event.user = captures
+            .name("user")
+            .map(|value| value.as_str().trim_end_matches('.').to_owned());
         return event;
     }
     if let Some(captures) = SESSION_OPENED.captures(message) {
@@ -323,18 +363,8 @@ fn parse_json_timestamp(value: &Value) -> Option<NaiveDateTime> {
 
 fn timestamp_value(value: &Value, units_per_second: i64) -> Option<NaiveDateTime> {
     if let Some(raw) = value.as_str() {
-        if let Ok(parsed) = DateTime::parse_from_rfc3339(raw) {
-            return Some(parsed.naive_utc());
-        }
-        for format in [
-            "%Y-%m-%d %H:%M:%S%.f",
-            "%Y-%m-%dT%H:%M:%S%.f",
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%dT%H:%M:%S",
-        ] {
-            if let Ok(parsed) = NaiveDateTime::parse_from_str(raw, format) {
-                return Some(parsed);
-            }
+        if let Some(parsed) = parse_iso_timestamp(raw) {
+            return Some(parsed);
         }
         if let Ok(epoch) = raw.parse::<i64>() {
             return epoch_to_naive(epoch, units_per_second);
@@ -348,6 +378,33 @@ fn timestamp_value(value: &Value, units_per_second: i64) -> Option<NaiveDateTime
     }
     if let Some(epoch) = value.as_f64() {
         return epoch_f64_to_naive(epoch, units_per_second);
+    }
+    None
+}
+
+fn parse_iso_timestamp(raw: &str) -> Option<NaiveDateTime> {
+    if let Ok(parsed) = DateTime::parse_from_rfc3339(raw) {
+        return Some(parsed.naive_utc());
+    }
+    for format in [
+        "%Y-%m-%dT%H:%M:%S%.f%:z",
+        "%Y-%m-%d %H:%M:%S%.f%:z",
+        "%Y-%m-%dT%H:%M:%S%.f%z",
+        "%Y-%m-%d %H:%M:%S%.f%z",
+    ] {
+        if let Ok(parsed) = DateTime::parse_from_str(raw, format) {
+            return Some(parsed.naive_utc());
+        }
+    }
+    for format in [
+        "%Y-%m-%d %H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S",
+    ] {
+        if let Ok(parsed) = NaiveDateTime::parse_from_str(raw, format) {
+            return Some(parsed);
+        }
     }
     None
 }
@@ -406,7 +463,7 @@ fn value_to_u32(value: &Value) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{InputFormat, parse_input};
+    use super::{InputFormat, parse_input, parse_input_with_year};
     use crate::model::EventKind;
 
     #[test]
@@ -504,5 +561,55 @@ mod tests {
                 .timestamp_subsec_nanos(),
             250_000_000
         );
+    }
+
+    #[test]
+    fn parses_iso_syslog_header_and_normalizes_offset_to_utc() {
+        let input = "2026-10-09T22:01:01.250+03:00 lab-host sshd[100]: Failed password for john.doe from 203.0.113.8 port 50444 ssh2\n";
+        let parsed = parse_input(input, InputFormat::Authlog);
+        let event = &parsed.events[0];
+        assert_eq!(event.kind, EventKind::SshAuthFailure);
+        assert_eq!(event.user.as_deref(), Some("john.doe"));
+        assert_eq!(event.host.as_deref(), Some("lab-host"));
+        assert_eq!(event.program.as_deref(), Some("sshd"));
+        assert_eq!(event.pid, Some(100));
+        assert_eq!(
+            event
+                .timestamp
+                .unwrap()
+                .format("%Y-%m-%d %H:%M:%S%.3f")
+                .to_string(),
+            "2026-10-09 19:01:01.250"
+        );
+    }
+
+    #[test]
+    fn syslog_year_override_controls_classic_timestamps() {
+        let input = "Oct  9 19:01:01 lab-host sshd[100]: Failed password for alice from 203.0.113.8 port 22 ssh2\n";
+        let parsed = parse_input_with_year(input, InputFormat::Authlog, Some(2024));
+        let timestamp = parsed.events[0].timestamp.unwrap();
+        assert_eq!(
+            timestamp.format("%Y-%m-%d %H:%M:%S").to_string(),
+            "2024-10-09 19:01:01"
+        );
+    }
+
+    #[test]
+    fn strips_utf8_bom_before_auto_detecting_jsonl() {
+        let input =
+            "\u{feff}{\"message\":\"Accepted password for bob from 203.0.113.9 port 22 ssh2\"}\n";
+        let parsed = parse_input(input, InputFormat::Auto);
+        assert_eq!(parsed.detected_format, InputFormat::Jsonl);
+        assert_eq!(parsed.stats.malformed_json_lines, 0);
+        assert_eq!(parsed.events[0].kind, EventKind::SshAuthSuccess);
+    }
+
+    #[test]
+    fn password_change_preserves_dots_in_username() {
+        let input = "Oct  9 19:01:01 lab-host passwd[50]: password changed for john.doe\n";
+        let parsed = parse_input(input, InputFormat::Authlog);
+        let event = &parsed.events[0];
+        assert_eq!(event.kind, EventKind::PasswordChanged);
+        assert_eq!(event.user.as_deref(), Some("john.doe"));
     }
 }

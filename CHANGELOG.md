@@ -2,6 +2,23 @@
 
 All notable changes to TIDEWATCH are documented in this file.
 
+## 0.3.0 - Tide Gauge, Fog Bank, ISO syslog and parser fixes
+
+### Added
+
+- Added `--sensitivity` (Tide Gauge): for every enabled rule, reports near-miss groups that almost reached the threshold, including `observed_peak`, `shortfall`, `min_threshold_to_alert`, `min_window_seconds`, and counterfactual re-evaluations with smaller thresholds or wider windows.
+- Added `--blind-spots` (Fog Bank): reports a transparent 0-100 visibility score plus parser coverage, malformed JSON lines, missing host/program/user/source-IP/timestamp fields, out-of-order events, maximum backward skew, largest silent timestamp gap, and top unclassified programs.
+- Added JSON report `schema_version` `3` with optional `sensitivity` and `blind_spots` objects. Existing report fields remain compatible.
+- Added `--year <YYYY>` to pin the year assigned to classic syslog timestamps that omit a year (1970-9999).
+- Added parsing for ISO-8601-prefixed syslog headers such as `2026-10-09T22:01:01.250+03:00 host program[pid]: message`, normalizing offsets to UTC.
+- Added `examples/sample-iso-syslog.log` and CI smoke runs covering the new report sections and ISO input.
+
+### Fixed
+
+- `password_changed` events now preserve dots in usernames such as `john.doe` instead of truncating at the first dot; trailing sentence punctuation is trimmed.
+- Leading UTF-8 BOMs are stripped before auto-detection and parsing, so BOM-prefixed JSONL files are recognized instead of misread as authlog lines.
+- Timestamp parsing now shares offset-aware ISO-8601 handling between syslog headers and JSONL strings.
+
 ## 0.2.1 - Malformed-JSONL exit policy
 
 ### Added
